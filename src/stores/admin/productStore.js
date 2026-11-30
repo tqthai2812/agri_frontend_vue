@@ -2,6 +2,8 @@ import { defineStore } from "pinia";
 import { computed, reactive, ref } from "vue";
 import ProductService from "@/services/admin/product.service";
 
+const DEFAULT_MAX_QUANTITY_PER_ORDER = 999;
+
 function booleanValue(value) {
   return value === true || value === 1 || value === "1";
 }
@@ -13,6 +15,7 @@ function newPackage() {
     unit: "piece",
     price: "",
     quantity_available: 0,
+    max_quantity_per_order: DEFAULT_MAX_QUANTITY_PER_ORDER,
     reorder_level: 5,
     barcode: "",
     box_barcode: "",
@@ -240,6 +243,8 @@ export const useProductStore = defineStore("product", () => {
                     unit: pkg.unit ?? "piece",
                     price: pkg.price ?? "",
                     quantity_available: pkg.quantity_available ?? 0,
+                    max_quantity_per_order:
+                      pkg.max_quantity_per_order ?? DEFAULT_MAX_QUANTITY_PER_ORDER,
                     reorder_level: pkg.reorder_level ?? 5,
                     barcode: pkg.barcode ?? "",
                     box_barcode: pkg.box_barcode ?? "",
@@ -334,6 +339,7 @@ export const useProductStore = defineStore("product", () => {
             size: pkg.size,
             unit: pkg.unit,
             price: pkg.price,
+            max_quantity_per_order: pkg.max_quantity_per_order,
             reorder_level: pkg.reorder_level ?? 5,
             barcode: pkg.barcode || null,
             box_barcode: pkg.box_barcode || null,

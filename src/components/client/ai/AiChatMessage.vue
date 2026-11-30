@@ -142,7 +142,10 @@ const sourceLink = (s) => (/^https?:\/\//i.test(String(s || "")) ? s : null);
         :key="guide.id"
         class="ai-guide"
       >
-        <summary>Hướng dẫn: {{ guide.crop }} · {{ guide.purpose }}</summary>
+        <summary>
+          <template v-if="guide.product_name">{{ guide.product_name }} · {{ guide.variant_name }} — </template>
+          {{ guide.crop }} · {{ guide.purpose }}
+        </summary>
         <div>
           <p><b>Cách dùng:</b> {{ guide.application_method }}</p>
           <p class="ai-preserve-lines">{{ guide.instructions }}</p>

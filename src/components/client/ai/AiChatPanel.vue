@@ -44,6 +44,29 @@ const blocked = computed(
 const lastAssistant = computed(
   () => [...messages.value].reverse().find((m) => m.role === "assistant")?.id,
 );
+const cartLine = computed(() => {
+  const card = cartChoice.value;
+  const userId = auth.user?.id;
+  if (!card || userId == null || String(cart.cart?.user_id) !== String(userId)) {
+    return null;
+  }
+  return (
+    cart.items.find((line) => String(line.package_id) === String(card.package_id)) ??
+    null
+  );
+});
+const quantityInCart = computed(() => Number(cartLine.value?.quantity ?? 0));
+const maxAdditionalQuantity = computed(() => {
+  const card = cartChoice.value;
+  if (!card) return 0;
+  const line = cartLine.value;
+  const stock = cart.sellableQuantity(line ?? card) ?? 0;
+  const orderLimit =
+    cart.orderQuantityLimit(line) ??
+    cart.orderQuantityLimit({ package: card }) ??
+    stock;
+  return Math.max(0, Math.min(stock, orderLimit) - quantityInCart.value);
+});
 
 function scrollEnd() {
   nextTick(() => {
@@ -75,7 +98,10 @@ function openCart(card) {
   cartChoice.value = card;
   quantity.value = 1;
   cartError.value = "";
-  nextTick(() => document.getElementById("ai-cart-quantity")?.focus());
+  nextTick(() => {
+    const input = cartForm.value?.querySelector("input:not(:disabled)");
+    (input ?? cartForm.value?.querySelector("button:not(:disabled)"))?.focus();
+  });
 }
 function closeCart() {
   if (cartBusy.value) return;
@@ -97,12 +123,9 @@ async function addCart() {
       return;
     }
     const count = Number(quantity.value);
-    if (
-      !Number.isSafeInteger(count) ||
-      count < 1 ||
-      count > Math.min(1_000_000, cartChoice.value.available_to_sell)
-    )
-      throw new Error("Số lượng chưa phù hợp với lượng hàng đang có.");
+    if (!Number.isSafeInteger(count) || count < 1 || count > maxAdditionalQuantity.value) {
+      throw new Error("Số lượng vượt mức còn có thể thêm vào giỏ.");
+    }
     await cart.addToCart({
       package_id: cartChoice.value.package_id,
       quantity: count,
@@ -115,11 +138,15 @@ async function addCart() {
       notice.value = "";
     }, 3500);
   } catch (e) {
-    if (version === choiceEpoch)
+    if (version === choiceEpoch) {
+      const data = e.response?.data;
       cartError.value =
-        e.response?.data?.message ||
+        data?.errors?.quantity?.[0] ||
+        data?.errors?.package_id?.[0] ||
+        data?.message ||
         e.message ||
         "Chưa thêm được. Bạn thử lại nhé.";
+    }
   } finally {
     cartBusy.value = false;
   }
@@ -209,6 +236,14 @@ onBeforeUnmount(() => {
         @click="fresh"
       >
         <Icon icon="solar:pen-new-square-linear" />
+      </button>
+      <button
+        type="button"
+        title="Thu nhỏ"
+        aria-label="Thu nhỏ chat"
+        @click="emit('close')"
+      >
+        <Icon icon="solar:minimize-square-minimalistic-linear" />
       </button>
       <button
         type="button"
@@ -326,11 +361,20 @@ onBeforeUnmount(() => {
           v-model="quantity"
           type="number"
           min="1"
-          :max="Math.min(1000000, cartChoice.available_to_sell)"
+          :max="maxAdditionalQuantity"
           step="1"
           required
-          :disabled="cartBusy"
+          :disabled="cartBusy || maxAdditionalQuantity < 1"
         />
+        <p v-if="maxAdditionalQuantity > 0">
+          Có thể thêm tối đa {{ maxAdditionalQuantity }} quy cách.
+          <template v-if="quantityInCart > 0">Trong giỏ đã có {{ quantityInCart }}.</template>
+        </p>
+        <p v-else class="ai-error-text" role="status">
+          {{ quantityInCart > 0
+            ? `Giỏ đã có ${quantityInCart} quy cách. SKU này đã đạt mức có thể đặt hiện tại.`
+            : "Quy cách này hiện chưa thể thêm vào giỏ hàng." }}
+        </p>
         <p>
           Hệ thống kiểm tra lại giá và tồn khi thêm vào giỏ. Thêm giỏ chưa giữ
           hàng và chưa tạo đơn.
@@ -341,7 +385,7 @@ onBeforeUnmount(() => {
         <div>
           <button type="button" :disabled="cartBusy" @click="closeCart">
             Để sau</button
-          ><button type="submit" :disabled="cartBusy">
+          ><button type="submit" :disabled="cartBusy || maxAdditionalQuantity < 1">
             {{
               cartBusy
                 ? "Đang thêm…"

@@ -4,7 +4,7 @@ import { useRouter } from "vue-router";
 import { Icon } from "@iconify/vue";
 import CartItem from "@/components/client/cart/CartItem.vue";
 import CartSummary from "@/components/client/cart/CartSummary.vue";
-import { useCartStore } from "@/stores/client/cartStore";
+import { MAX_CHECKOUT_ITEMS, useCartStore } from "@/stores/client/cartStore";
 
 const router = useRouter();
 const cartStore = useCartStore();
@@ -19,6 +19,7 @@ let toastTimer;
 const cartItems = computed(() => cartStore.items);
 
 const selectedIds = computed(() => [...selectedItemIds.value]);
+const selectionAtLimit = computed(() => selectedIds.value.length >= MAX_CHECKOUT_ITEMS);
 
 const selectedItems = computed(() =>
     cartItems.value.filter((item) =>
@@ -75,7 +76,7 @@ function syncSelection() {
     );
 
     selectedItemIds.value = new Set(
-        [...selectedItemIds.value].filter((id) => validIds.has(id)),
+        [...selectedItemIds.value].filter((id) => validIds.has(id)).slice(0, MAX_CHECKOUT_ITEMS),
     );
 
     cartStore.setCheckoutItemIds(selectedIds.value);
@@ -100,14 +101,19 @@ function toggleSelect(itemId) {
     const next = new Set(selectedItemIds.value);
     const id = Number(itemId);
 
-    next.has(id) ? next.delete(id) : next.add(id);
+    if (next.has(id)) {
+        next.delete(id);
+    } else {
+        if (selectionAtLimit.value) return;
+        next.add(id);
+    }
 
     selectedItemIds.value = next;
     cartStore.setCheckoutItemIds(selectedIds.value);
 }
 
 function toggleAll() {
-    if (isBusy.value) return;
+    if (isBusy.value || cartItems.value.length > MAX_CHECKOUT_ITEMS) return;
 
     selectedItemIds.value = allSelected.value
         ? new Set()
@@ -186,6 +192,10 @@ async function checkout() {
 
     if (!selectedIds.value.length) {
         showToast("Hãy chọn ít nhất một sản phẩm.", "error");
+        return;
+    }
+    if (selectedIds.value.length > MAX_CHECKOUT_ITEMS) {
+        showToast(`Mỗi đơn hàng được chọn tối đa ${MAX_CHECKOUT_ITEMS} dòng hàng.`, "error");
         return;
     }
 
@@ -276,17 +286,29 @@ onBeforeUnmount(() => {
             <div v-else-if="cartItems.length" class="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_380px]">
                 <section>
                     <div
-                        class="mb-4 flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3 sm:px-5">
-                        <label class="flex cursor-pointer items-center gap-3 text-sm font-semibold text-[#365846]">
-                            <input type="checkbox" class="size-[18px] accent-[#07532b]" :checked="allSelected"
-                                :indeterminate="selectedItems.length > 0 && !allSelected" :disabled="isBusy"
-                                @change="toggleAll" />
-                            Chọn tất cả ({{ cartItems.length }})
-                        </label>
+                        class="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 sm:px-5">
+                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                            <label v-if="cartItems.length <= MAX_CHECKOUT_ITEMS"
+                                class="flex cursor-pointer items-center gap-3 text-sm font-semibold text-[#365846]">
+                                <input type="checkbox" class="size-[18px] cursor-pointer accent-[#07532b]"
+                                    :checked="allSelected" :indeterminate="selectedIds.length > 0 && !allSelected"
+                                    :disabled="isBusy" @change="toggleAll" />
+                                Chọn tất cả
+                            </label>
+                            <div>
+                                <p class="text-sm font-semibold text-[#174e31]" aria-live="polite">
+                                    Đã chọn {{ selectedIds.length }}/{{ MAX_CHECKOUT_ITEMS }} dòng hàng
+                                </p>
+                                <p v-if="cartItems.length > MAX_CHECKOUT_ITEMS && selectionAtLimit"
+                                    class="mt-1 text-xs text-slate-500">
+                                    Bỏ chọn một dòng để chọn SKU khác.
+                                </p>
+                            </div>
+                        </div>
 
                         <button type="button"
-                            class="flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-red-500 disabled:opacity-40"
-                            :disabled="!selectedIds.length || isBusy" @click="removeSelectedItems">
+                                class="flex shrink-0 cursor-pointer items-center gap-1 text-xs font-semibold text-slate-400 hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-40"
+                                aria-label="Xóa mục đã chọn" :disabled="!selectedIds.length || isBusy" @click="removeSelectedItems">
                             <Icon icon="mdi:trash-can-outline" class="text-lg" />
                             <span class="hidden sm:inline">Xóa mục đã chọn</span>
                         </button>
@@ -295,6 +317,7 @@ onBeforeUnmount(() => {
                     <div class="space-y-4">
                         <CartItem v-for="item in cartItems" :key="item.id" :item="item"
                             :selected="selectedItemIds.has(Number(item.id))" :disabled="isBusy"
+                            :select-disabled="selectionAtLimit && !selectedItemIds.has(Number(item.id))"
                             @toggle-select="toggleSelect" @update-quantity="updateQuantity" @remove="removeItem"
                             @move-wishlist="moveToWishlist" />
                     </div>

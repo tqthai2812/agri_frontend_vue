@@ -6,6 +6,7 @@ import { useCartStore } from "@/stores/client/cartStore";
 const props = defineProps({
     item: { type: Object, required: true },
     selected: { type: Boolean, default: false },
+    selectDisabled: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
 });
 
@@ -41,11 +42,12 @@ const primaryImage = computed(() => {
 });
 
 const stock = computed(() => cartStore.sellableQuantity(props.item));
+const orderLimit = computed(() => cartStore.orderQuantityLimit(props.item));
 const unavailableReason = computed(() => cartStore.itemUnavailableReason(props.item));
 const quantity = computed(() => Number(props.item.quantity || 1));
 const price = computed(() => Number(packageData.value.price ?? props.item.price ?? 0));
 const lineTotal = computed(() => price.value * quantity.value);
-const maxQuantity = computed(() => Math.min(stock.value ?? 0, 999));
+const maxQuantity = computed(() => Math.min(stock.value ?? 0, orderLimit.value ?? 0));
 
 const productName = computed(
     () => product.value.product_name || product.value.name || "Sản phẩm không còn tồn tại",
@@ -106,7 +108,9 @@ function inputChanged(event) {
         :class="selected ? 'border-[#9bc2aa] shadow-sm' : 'border-slate-200 hover:border-[#b7cebf]'">
         <div class="flex gap-3 sm:gap-5">
             <label class="mt-10 shrink-0" :aria-label="`Chọn ${productName}`">
-                <input type="checkbox" class="size-[18px] accent-[#07532b]" :checked="selected" :disabled="disabled"
+                <input type="checkbox" :aria-label="`Chọn ${productName}`"
+                    class="size-[18px] cursor-pointer accent-[#07532b] disabled:cursor-not-allowed"
+                    :checked="selected" :disabled="disabled || selectDisabled"
                     @change="emit('toggle-select', item.id)" />
             </label>
 
@@ -165,6 +169,9 @@ function inputChanged(event) {
 
                         <p class="mt-2 text-xs" :class="unavailableReason ? 'text-red-600' : 'text-slate-500'">
                             {{ unavailableReason || `Còn ${stock} sản phẩm có thể bán` }}
+                        </p>
+                        <p v-if="orderLimit !== null && quantity <= orderLimit" class="mt-1 text-xs text-slate-500">
+                            Tối đa {{ orderLimit }} sản phẩm mỗi đơn cho SKU này
                         </p>
                     </div>
 

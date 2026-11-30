@@ -4,23 +4,20 @@ import { useRoute, useRouter } from "vue-router";
 import { Icon } from "@iconify/vue";
 import AddressBookModal from "@/components/client/checkout/AddressBookModal.vue";
 import CheckoutProducts from "@/components/client/checkout/CheckoutProducts.vue";
-import VoucherList from "@/components/client/vouchers/VoucherList.vue";
 import CheckoutSummary from "@/components/client/checkout/CheckoutSummary.vue";
+import CheckoutVoucherModal from "@/components/client/checkout/CheckoutVoucherModal.vue";
+import CheckoutService from "@/services/client/checkout.service";
+import VoucherService from "@/services/client/voucher.service";
 import VnpayService from "@/services/client/vnpay.service";
-import { useCartStore } from "@/stores/client/cartStore";
+import { MAX_CHECKOUT_ITEMS, useCartStore } from "@/stores/client/cartStore";
 const route = useRoute();
 const router = useRouter();
 const cartStore = useCartStore();
 const addressModalOpen = ref(false);
 const editingAddressId = ref(null);
-const voucherCode = ref("");
-const walletOpen = ref(false);
-async function selectWalletVoucher(code) {
-    if (formLocked.value || cartStore.previewing) return;
-    voucherCode.value = code;
-    walletOpen.value = false;
-    await applyVoucher();
-}
+const voucherModalOpen = ref(false);
+const voucherError = ref("");
+const voucherRefreshKey = ref(0);
 const toast = ref(null);
 const initialized = ref(false);
 const pageLoading = ref(false);
@@ -78,6 +75,9 @@ const formLocked = computed(
         orderCompleted.value ||
         cartStore.checkoutUncertain,
 );
+const canApplyVoucher = computed(
+    () => cartStore.canPreview && !addressNeedsUpdate.value,
+);
 const paymentMethods = computed(() => cartStore.paymentMethods.map((item) => ({
     value: item.value, title: item.label,
     description: item.description,
@@ -95,6 +95,7 @@ const canPlaceOrder = computed(
         cartStore.canPreview &&
         paymentMethods.value.some((item) => item.value === cartStore.checkoutForm.payment_method && item.enabled) &&
         !formLocked.value &&
+        !voucherModalOpen.value &&
         !cartStore.loading &&
         !cartStore.previewing,
 );
@@ -188,30 +189,52 @@ async function saveAddress(payload, done) {
         });
     }
 }
-async function applyVoucher() {
+function openVoucherModal() {
     if (formLocked.value || cartStore.previewing) return;
-    const code = voucherCode.value.trim().toUpperCase();
-    if (!code) {
-        showToast("Vui lòng nhập mã giảm giá.", "error");
-        return;
-    }
-    if (!cartStore.canPreview || addressNeedsUpdate.value) {
-        showToast(
-            "Hãy chọn địa chỉ hợp lệ và phương thức giao hàng trước.",
-            "error",
-        );
-        return;
-    }
-    cartStore.checkoutForm.discount_code = code;
+    voucherError.value = "";
+    voucherModalOpen.value = true;
+}
+async function loadVoucherPage(filters) {
+    if (!canApplyVoucher.value) return (await VoucherService.list(filters)).data;
+
+    const response = await CheckoutService.preview({
+        ...cartStore.buildPreviewPayload(),
+        discount_code: null,
+        voucher_page: filters,
+    });
+    return response.data.data.vouchers;
+}
+async function applyVoucher(code, fromList = false) {
+    if (formLocked.value || cartStore.previewing || !canApplyVoucher.value) return;
+    const version = loadVersion;
+    voucherError.value = "";
     cancelPreviewTimer();
-    const response = await previewOrder();
-    if (response && cartStore.appliedDiscount) {
+    try {
+        const response = await cartStore.previewCheckout(null, { discountCode: code });
+        if (disposed || version !== loadVersion) return;
+        if (!response) {
+            voucherError.value = "Thông tin đơn hàng đã thay đổi. Vui lòng thử lại.";
+            return;
+        }
+        // Store đã có bản tính tiền với mã mới.
+        cancelPreviewTimer();
+        voucherModalOpen.value = false;
         showToast("Áp dụng mã giảm giá thành công.");
+    } catch (error) {
+        if (disposed || version !== loadVersion) return;
+        const data = error.response?.data;
+        voucherError.value =
+            data?.errors?.discount_code?.[0] ||
+            Object.values(data?.errors ?? {}).flat()[0] ||
+            data?.message ||
+            error.message ||
+            "Không kiểm tra được voucher. Vui lòng thử lại.";
+        if (fromList && error.response?.status === 422) voucherRefreshKey.value++;
+        if (!cartStore.checkoutPreview) schedulePreview();
     }
 }
 async function removeVoucher() {
     if (formLocked.value || cartStore.previewing) return;
-    voucherCode.value = "";
     cartStore.checkoutForm.discount_code = "";
     cancelPreviewTimer();
     await previewOrder();
@@ -260,12 +283,14 @@ async function initializePage() {
     pageLoading.value = true;
     loadError.value = "";
     selectionError.value = "";
+    voucherModalOpen.value = false;
     cancelPreviewTimer();
     cartStore.invalidatePreview();
     const ids = requestedItemIds.value;
-    if (!ids.length) {
-        selectionError.value =
-            "Vui lòng quay lại giỏ và chọn sản phẩm cần mua.";
+    if (!ids.length || ids.length > MAX_CHECKOUT_ITEMS) {
+        selectionError.value = ids.length
+            ? `Mỗi đơn hàng được chọn tối đa ${MAX_CHECKOUT_ITEMS} dòng. Vui lòng quay lại giỏ để chọn lại.`
+            : "Vui lòng quay lại giỏ và chọn sản phẩm cần mua.";
         cartStore.setCheckoutItemIds([]);
         pageLoading.value = false;
         return;
@@ -276,7 +301,6 @@ async function initializePage() {
     cartStore.checkoutForm.discount_code = String(discount || "")
         .trim()
         .toUpperCase();
-    voucherCode.value = cartStore.checkoutForm.discount_code;
     try {
         const result = await cartStore.loadCheckoutData(ids);
         if (disposed || version !== loadVersion) return;
@@ -305,6 +329,15 @@ async function initializePage() {
 watch(
     () => cartStore.previewKey,
     schedulePreview,
+    { flush: "sync" },
+);
+watch(
+    () => cartStore.saving,
+    (saving) => {
+        if (!saving && !cartStore.checkoutPreview && !cartStore.previewing) {
+            schedulePreview();
+        }
+    },
     { flush: "sync" },
 );
 watch(
@@ -510,75 +543,50 @@ onBeforeUnmount(() => {
                             </div>
                         </section>
                         <section class="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-                            <div class="grid gap-5 md:grid-cols-2">
-                                <div>
-                                    <label for="voucher-code"
-                                        class="mb-2 block text-xs font-bold uppercase text-[#365846]">
-                                        Mã giảm giá
-                                    </label>
-                                    <div class="flex gap-2">
-                                        <input id="voucher-code" v-model="voucherCode" type="text" maxlength="255"
-                                            placeholder="Nhập mã giảm giá"
-                                            class="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm uppercase outline-none focus:border-[#0a7139]"
-                                            :disabled="formLocked || cartStore.previewing"
-                                            @keyup.enter="applyVoucher" />
-                                        <button type="button"
-                                            class="rounded-xl bg-[#e9b817] px-4 text-xs font-bold text-[#073f22] disabled:opacity-40"
-                                            :disabled="formLocked ||
-                                                cartStore.previewing ||
-                                                !voucherCode.trim() ||
-                                                !cartStore.canPreview ||
-                                                addressNeedsUpdate
-                                                " @click="applyVoucher">
-                                            Áp dụng
-                                        </button>
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div class="flex min-w-0 items-center gap-3">
+                                    <span class="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#edf5f0] text-[#07532b]">
+                                        <Icon icon="mdi:ticket-percent-outline" class="text-2xl" aria-hidden="true" />
+                                    </span>
+                                    <div class="min-w-0">
+                                        <h2 class="text-base font-bold text-[#123d27]">Mã giảm giá</h2>
+                                        <p v-if="cartStore.appliedDiscount" class="mt-1 break-all text-xs font-semibold text-[#07532b]">
+                                            {{ cartStore.appliedDiscount.discount_code }}
+                                            · Giảm {{ formatVND(cartStore.checkoutDiscountAmount) }}
+                                        </p>
+                                        <p v-else-if="cartStore.checkoutForm.discount_code" class="mt-1 break-all text-xs text-slate-500">
+                                            {{ cartStore.checkoutForm.discount_code }} · Chưa được xác nhận
+                                        </p>
                                     </div>
-                                    <button type="button"
-                                        class="mt-3 text-xs font-bold text-[#07532b] underline disabled:opacity-40"
-                                        :disabled="formLocked || cartStore.previewing" :aria-expanded="walletOpen"
-                                        @click="walletOpen = !walletOpen">
-                                        {{ walletOpen ? 'Đóng kho voucher' : 'Chọn từ kho voucher' }}
+                                </div>
+                                <div class="ml-auto flex items-center gap-3">
+                                    <button v-if="cartStore.checkoutForm.discount_code" type="button"
+                                        class="cursor-pointer text-xs font-semibold text-red-600 hover:underline disabled:cursor-not-allowed"
+                                        :disabled="formLocked || cartStore.previewing" @click="removeVoucher">
+                                        Bỏ mã
                                     </button>
-                                    <div v-if="walletOpen" class="mt-4 rounded-2xl border border-slate-200 p-3">
-                                        <VoucherList selectable :disabled="formLocked || cartStore.previewing"
-                                            @select="selectWalletVoucher" />
-                                    </div>
-                                    <p v-if="cartStore.appliedDiscount?.discount_scope === 'lot'"
-                                        class="mt-3 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-                                        Giảm cho {{ cartStore.appliedDiscount.eligible_quantity }} sản phẩm thuộc lô {{
-                                            cartStore.appliedDiscount.lot_code }}
-                                        (tiền hàng áp dụng {{ formatVND(cartStore.appliedDiscount.eligible_amount) }}).
-                                    </p>
-                                    <div v-if="cartStore.checkoutForm.discount_code"
-                                        class="mt-3 flex items-center justify-between gap-2 text-xs">
-                                        <span :class="cartStore.appliedDiscount
-                                            ? 'text-green-700'
-                                            : 'text-slate-500'
-                                            ">
-                                            {{ cartStore.checkoutForm.discount_code }}
-                                            ·
-                                            {{
-                                                cartStore.appliedDiscount
-                                                    ? "Đã áp dụng"
-                                                    : "Chưa được xác nhận"
-                                            }}
-                                        </span>
-                                        <button type="button" class="shrink-0 text-red-500 disabled:opacity-40"
-                                            :disabled="formLocked || cartStore.previewing" @click="removeVoucher">
-                                            Bỏ mã
-                                        </button>
-                                    </div>
+                                    <button type="button" aria-haspopup="dialog" :aria-expanded="voucherModalOpen"
+                                        class="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[#b7cebf] px-3.5 text-sm font-bold text-[#07532b] hover:bg-[#edf5f0] disabled:cursor-not-allowed disabled:text-slate-400"
+                                        :disabled="formLocked || cartStore.previewing" @click="openVoucherModal">
+                                        {{ cartStore.appliedDiscount ? "Đổi voucher" : "Chọn hoặc nhập mã" }}
+                                        <Icon icon="mdi:chevron-right" class="text-lg" aria-hidden="true" />
+                                    </button>
                                 </div>
-                                <div>
-                                    <label for="order-note"
-                                        class="mb-2 block text-xs font-bold uppercase text-[#365846]">
-                                        Ghi chú đơn hàng
-                                    </label>
-                                    <textarea id="order-note" v-model.trim="cartStore.checkoutForm.note" rows="3"
-                                        maxlength="1000"
-                                        class="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-[#0a7139]"
-                                        :disabled="formLocked" placeholder="Ví dụ: gọi trước khi giao..."></textarea>
-                                </div>
+                            </div>
+                            <p v-if="cartStore.appliedDiscount?.discount_scope === 'lot'"
+                                class="mt-3 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                                Giảm cho {{ cartStore.appliedDiscount.eligible_quantity }} sản phẩm thuộc lô
+                                {{ cartStore.appliedDiscount.lot_code }}
+                                (tiền hàng áp dụng {{ formatVND(cartStore.appliedDiscount.eligible_amount) }}).
+                            </p>
+                            <div class="mt-5 border-t border-slate-100 pt-4">
+                                <label for="order-note" class="mb-2 block text-sm font-semibold text-[#123d27]">
+                                    Ghi chú đơn hàng
+                                </label>
+                                <textarea id="order-note" v-model.trim="cartStore.checkoutForm.note" rows="3"
+                                    maxlength="1000"
+                                    class="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-[#0a7139]"
+                                    :disabled="formLocked" placeholder="Ví dụ: gọi trước khi giao..."></textarea>
                             </div>
                         </section>
                     </div>
@@ -594,6 +602,10 @@ onBeforeUnmount(() => {
         <AddressBookModal v-model="addressModalOpen" :addresses="addresses"
             :selected-address-id="cartStore.checkoutForm.shipping_address_id" :edit-address-id="editingAddressId"
             :saving="cartStore.saving" @confirm="selectAddress" @save-address="saveAddress" />
+        <CheckoutVoucherModal v-if="voucherModalOpen" :current-code="cartStore.appliedDiscount?.discount_code || ''"
+            :fetch-page="loadVoucherPage" :refresh-key="voucherRefreshKey"
+            :busy="cartStore.previewing" :can-apply="canApplyVoucher" :error="voucherError"
+            @close="voucherModalOpen = false" @edit="voucherError = ''" @apply="applyVoucher" />
         <div v-if="toast" role="status"
             class="fixed bottom-5 left-1/2 z-[120] w-max max-w-[92vw] -translate-x-1/2 rounded-2xl px-5 py-3 text-sm text-white shadow-xl"
             :class="toast.type === 'error' ? 'bg-red-600' : 'bg-[#063f22]'">

@@ -3,6 +3,9 @@ import { computed, reactive, ref, watch } from "vue";
 import CartService from "@/services/client/cart.service";
 import CheckoutService from "@/services/client/checkout.service";
 import ShippingAddressService from "@/services/client/shippingAddress.service";
+
+export const MAX_CHECKOUT_ITEMS = 3;
+
 export const useCartStore = defineStore("cart", () => {
   const cart = ref(null);
   const checkoutOptions = ref({
@@ -145,6 +148,7 @@ export const useCartStore = defineStore("cart", () => {
   const canPreview = computed(
     () =>
       checkoutForm.cart_item_ids.length > 0 &&
+      checkoutForm.cart_item_ids.length <= MAX_CHECKOUT_ITEMS &&
       Boolean(selectedDelivery.value) &&
       hasCheckoutAddress.value,
   );
@@ -201,6 +205,10 @@ export const useCartStore = defineStore("cart", () => {
     const value = Number(raw);
     return Number.isSafeInteger(value) && value >= 0 ? value : null;
   }
+  function orderQuantityLimit(item) {
+    const limit = Number(item?.package?.max_quantity_per_order);
+    return Number.isSafeInteger(limit) && limit >= 1 ? limit : null;
+  }
   function itemUnavailableReason(item) {
     const product =
       item?.package?.variant?.product ||
@@ -225,6 +233,13 @@ export const useCartStore = defineStore("cart", () => {
     }
     if (quantity > stock) {
       return `Chỉ còn ${stock} sản phẩm có thể bán.`;
+    }
+    const limit = orderQuantityLimit(item);
+    if (limit === null) {
+      return "SKU này chưa có giới hạn đặt hàng hợp lệ.";
+    }
+    if (quantity > limit) {
+      return `SKU này đặt tối đa ${limit} sản phẩm mỗi đơn. Vui lòng giảm số lượng.`;
     }
     if (isFalse(item.can_checkout)) {
       return "Sản phẩm hiện chưa thể thanh toán.";
@@ -524,19 +539,25 @@ export const useCartStore = defineStore("cart", () => {
       );
     });
   }
-  async function previewCheckout(itemIds = null) {
-    if (checkingOut.value || saving.value) {
+  async function previewCheckout(itemIds = null, { discountCode } = {}) {
+    const applyingVoucher = discountCode !== undefined;
+    if (checkingOut.value || saving.value || (applyingVoucher && previewing.value)) {
       throw new Error("Đang cập nhật dữ liệu. Vui lòng chờ.");
     }
     if (itemIds !== null) setCheckoutItemIds(itemIds);
     const version = ++previewVersion;
     const key = previewKey.value;
     previewing.value = true;
-    checkoutPreview.value = null;
-    clearMessages();
+    if (!applyingVoucher) {
+      checkoutPreview.value = null;
+      clearMessages();
+    }
     try {
       if (!checkoutForm.cart_item_ids.length) {
         throw new Error("Vui lòng chọn sản phẩm cần thanh toán.");
+      }
+      if (checkoutForm.cart_item_ids.length > MAX_CHECKOUT_ITEMS) {
+        throw new Error(`Mỗi đơn hàng được chọn tối đa ${MAX_CHECKOUT_ITEMS} dòng hàng.`);
       }
       if (!hasCheckoutAddress.value) {
         throw new Error("Vui lòng chọn hoặc nhập đầy đủ địa chỉ nhận hàng.");
@@ -544,7 +565,9 @@ export const useCartStore = defineStore("cart", () => {
       if (!selectedDelivery.value) {
         throw new Error("Vui lòng chọn phương thức giao hàng.");
       }
-      const response = await CheckoutService.preview(buildPreviewPayload());
+      const payload = buildPreviewPayload();
+      if (applyingVoucher) payload.discount_code = discountCode || null;
+      const response = await CheckoutService.preview(payload);
       if (version !== previewVersion || key !== previewKey.value) {
         return null;
       }
@@ -552,14 +575,24 @@ export const useCartStore = defineStore("cart", () => {
       if (!data || !Number.isFinite(Number(data.total_payment))) {
         throw new Error("Dữ liệu tính tiền không hợp lệ. Vui lòng thử lại.");
       }
+      if (applyingVoucher) {
+        const confirmedCode = String(data.discount?.discount_code ?? "").toUpperCase();
+        if (confirmedCode !== discountCode) {
+          throw new Error("Chưa xác nhận được mã giảm giá. Vui lòng thử lại.");
+        }
+        checkoutForm.discount_code = discountCode;
+        clearMessages();
+      }
       checkoutPreview.value = data;
       return response;
     } catch (error) {
       if (version !== previewVersion || key !== previewKey.value) {
         return null;
       }
-      checkoutPreview.value = null;
-      setErrors(error);
+      if (!applyingVoucher) {
+        checkoutPreview.value = null;
+        setErrors(error);
+      }
       throw error;
     } finally {
       if (version === previewVersion) previewing.value = false;
@@ -692,6 +725,7 @@ export const useCartStore = defineStore("cart", () => {
     fieldError,
     normalizeIds,
     sellableQuantity,
+    orderQuantityLimit,
     itemUnavailableReason,
     invalidatePreview,
     setCheckoutItemIds,

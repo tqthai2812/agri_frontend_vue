@@ -11,7 +11,6 @@ const Orders = () => import("@/views/Orders.vue");
 const Contacts = () => import("@/views/Contacts.vue");
 const ProductReviews = () => import("@/views/ProductReviews.vue");
 const Inventory = () => import("@/views/Inventory.vue");
-const Gallery = () => import("@/views/Gallery.vue");
 const Articles = () => import("@/views/Articles.vue");
 const Settings = () => import("@/views/Settings.vue");
 const Roles = () => import("@/views/Roles.vue");
@@ -184,12 +183,6 @@ const adminRoutes = [
         meta: { title: "Hàng tồn kho", requiredPermission: "inventory.view" },
       },
       {
-        path: "gallery",
-        name: "admin-gallery",
-        component: Gallery,
-        meta: { title: "Phần trưng bày", requiredPermission: "gallery.view" },
-      },
-      {
         path: "articles",
         name: "admin-articles",
         component: Articles,
@@ -232,7 +225,7 @@ const adminRoutes = [
         component: InventoryReport,
         meta: {
           title: "Báo cáo kho",
-          requiredPermission: "report.inventory.view",
+          requiredPermission: "inventory.view",
         },
       },
     ],

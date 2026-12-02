@@ -111,7 +111,7 @@ const rating = computed(() => {
 });
 
 const stockText = computed(() => {
-  if (!selectedPackage.value) return "Chọn quy cách";
+  if (!selectedPackage.value) return "Chọn sản phẩm";
   if (stock.value === null) return "Chưa có thông tin";
   if (stock.value === 0) return "Hết hàng";
   return `${stock.value} sản phẩm`;
@@ -300,11 +300,11 @@ watch(stock, clampQuantity);
     </div>
 
     <div class="mt-5 rounded-2xl bg-[#f3f8f5] px-5 py-4">
-      <p class="text-xs text-slate-500">Giá theo quy cách đã chọn</p>
+      <p class="text-xs text-slate-500">Giá theo sản phẩm đã chọn</p>
 
       <strong class="mt-1 block text-3xl text-[#0a8b43]">
         {{
-          selectedPackage ? formatPrice(selectedPackage.price) : "Chọn quy cách"
+          selectedPackage ? formatPrice(selectedPackage.price) : "Chọn sản phẩm"
         }}
       </strong>
     </div>
@@ -411,7 +411,7 @@ watch(stock, clampQuantity);
     </div>
 
     <div v-if="packages.length" class="mt-5">
-      <h2 class="text-sm font-bold text-slate-800">Chọn quy cách bán</h2>
+      <h2 class="text-sm font-bold text-slate-800">Chọn sản phẩm bán</h2>
 
       <div class="mt-3 grid gap-2 sm:grid-cols-2">
         <button
@@ -449,7 +449,7 @@ watch(stock, clampQuantity);
     </div>
 
     <p v-else class="mt-5 text-sm text-slate-500">
-      Chưa có quy cách bán cho lựa chọn này.
+      Chưa có sản phẩm bán cho lựa chọn này.
     </p>
 
     <div class="mt-7 flex flex-col gap-3 sm:flex-row">

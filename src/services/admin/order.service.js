@@ -28,6 +28,12 @@ class OrderService {
 
     return apiClient.post(`/api/v1/orders/${id}/confirm-cod-payment`, data);
   }
+
+  async resolveVnpayUnpaid(id, data) {
+    await this.csrf();
+
+    return apiClient.post(`/api/v1/orders/${id}/vnpay/resolve-unpaid`, data);
+  }
 }
 
 export default new OrderService();

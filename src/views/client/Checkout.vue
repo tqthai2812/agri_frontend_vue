@@ -23,6 +23,7 @@ const initialized = ref(false);
 const pageLoading = ref(false);
 const loadError = ref("");
 const selectionError = ref("");
+const quoteNotice = ref("");
 const orderCompleted = ref(false);
 const completedOrderId = ref(null);
 let toastTimer;
@@ -43,15 +44,22 @@ const checkoutItems = computed(() => {
     return cartStore.selectedCheckoutItems;
 });
 const addresses = computed(() => cartStore.addresses);
-const deliveryMethods = computed(() => cartStore.deliveryMethods);
+const deliveryMethods = computed(() => {
+    const current = cartStore.checkoutPreview?.delivery_method;
+    return cartStore.deliveryMethods.map((method) =>
+        Number(method.id) === Number(current?.id) ? { ...method, ...current } : method,
+    );
+});
 const selectedAddress = computed(() => cartStore.selectedAddress);
+const shippingAddress = computed(() => cartStore.checkoutPreview?.shipping_address ?? selectedAddress.value);
 const selectedAddressText = computed(() => {
-    if (!selectedAddress.value) return "";
+    const address = shippingAddress.value;
+    if (!address) return "";
     return [
-        selectedAddress.value.address_detail,
-        selectedAddress.value.ward,
-        selectedAddress.value.district,
-        selectedAddress.value.province,
+        address.address_detail,
+        address.ward,
+        address.district,
+        address.province,
     ]
         .map((value) => String(value ?? "").trim())
         .filter(Boolean)
@@ -91,7 +99,8 @@ const canPlaceOrder = computed(
         !loadError.value &&
         !addressNeedsUpdate.value &&
         checkoutItems.value.length > 0 &&
-        Boolean(cartStore.checkoutPreview) &&
+        Boolean(cartStore.checkoutPreview?.checkout_quote) &&
+        !cartStore.checkoutPreview?.payment_error &&
         cartStore.canPreview &&
         paymentMethods.value.some((item) => item.value === cartStore.checkoutForm.payment_method && item.enabled) &&
         !formLocked.value &&
@@ -259,6 +268,9 @@ async function goToOrder() {
 async function placeOrder() {
     if (!canPlaceOrder.value) return;
     cancelPreviewTimer();
+    quoteNotice.value = "";
+    const version = loadVersion;
+    const previousTotal = formatVND(cartStore.checkoutPreview.total_payment);
     try {
         const response = await cartStore.checkout();
         const order = response.data?.data?.order || cartStore.createdOrder;
@@ -270,6 +282,20 @@ async function placeOrder() {
             catch { showToast("Đơn đã tạo. Hãy mở chi tiết đơn để tiếp tục thanh toán.", "error"); }
         } else if (!disposed) await goToOrder();
     } catch (error) {
+        if (disposed || version !== loadVersion) return;
+        const quoteError = error.response?.data?.errors?.checkout_quote?.[0];
+        if (quoteError) {
+            const refreshed = await previewOrder();
+            if (disposed || version !== loadVersion) return;
+            if (refreshed) {
+                const newTotal = formatVND(cartStore.checkoutPreview.total_payment);
+                quoteNotice.value = previousTotal === newTotal
+                    ? quoteError
+                    : "Tổng tiền đã đổi từ " + previousTotal + " thành " + newTotal
+                        + ". Vui lòng kiểm tra và bấm Đặt hàng lại.";
+            }
+            return;
+        }
         showToast(
             cartStore.errorMsg || error.message || "Không đặt được đơn hàng.",
             "error",
@@ -283,6 +309,7 @@ async function initializePage() {
     pageLoading.value = true;
     loadError.value = "";
     selectionError.value = "";
+    quoteNotice.value = "";
     voucherModalOpen.value = false;
     cancelPreviewTimer();
     cartStore.invalidatePreview();
@@ -328,15 +355,9 @@ async function initializePage() {
 }
 watch(
     () => cartStore.previewKey,
-    schedulePreview,
-    { flush: "sync" },
-);
-watch(
-    () => cartStore.saving,
-    (saving) => {
-        if (!saving && !cartStore.checkoutPreview && !cartStore.previewing) {
-            schedulePreview();
-        }
+    () => {
+        quoteNotice.value = "";
+        schedulePreview();
     },
     { flush: "sync" },
 );
@@ -413,6 +434,10 @@ onBeforeUnmount(() => {
                     class="mb-5 rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-600">
                     {{ cartStore.errorMsg }}
                 </div>
+                <p v-if="quoteNotice" role="alert"
+                    class="mb-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                    {{ quoteNotice }}
+                </p>
                 <div v-if="cartStore.checkoutUncertain"
                     class="mb-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
                     Chưa rõ kết quả yêu cầu đặt hàng trước. Hãy kiểm tra đơn mua
@@ -431,13 +456,13 @@ onBeforeUnmount(() => {
                             <div class="flex items-start justify-between gap-4">
                                 <div class="flex min-w-0 gap-3">
                                     <Icon icon="mdi:map-marker-outline" class="shrink-0 text-3xl text-[#07532b]" />
-                                    <div v-if="selectedAddress" class="min-w-0">
+                                    <div v-if="shippingAddress" class="min-w-0">
                                         <h2 class="text-sm font-bold text-[#123d27]">
                                             Địa chỉ nhận hàng
                                         </h2>
                                         <p class="mt-2 text-sm">
-                                            <strong>{{ selectedAddress.receiver_name }}</strong>
-                                            · {{ selectedAddress.receiver_phone }}
+                                            <strong>{{ shippingAddress.receiver_name }}</strong>
+                                            · {{ shippingAddress.receiver_phone }}
                                         </p>
                                         <p class="mt-2 text-xs leading-5 text-slate-500">
                                             {{ selectedAddressText }}
@@ -541,6 +566,9 @@ onBeforeUnmount(() => {
                                     </div>
                                 </label>
                             </div>
+                            <p v-if="cartStore.checkoutPreview?.payment_error" role="alert" class="mt-3 text-sm text-red-600">
+                                {{ cartStore.checkoutPreview.payment_error }}
+                            </p>
                         </section>
                         <section class="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                             <div class="flex flex-wrap items-center justify-between gap-3">

@@ -283,6 +283,7 @@ export const useCartStore = defineStore("cart", () => {
     return {
       cart_item_ids: normalizeIds(itemIds ?? checkoutForm.cart_item_ids),
       delivery_id: checkoutForm.delivery_id,
+      payment_method: checkoutForm.payment_method,
       discount_code:
         String(checkoutForm.discount_code || "")
           .trim()
@@ -295,6 +296,7 @@ export const useCartStore = defineStore("cart", () => {
     JSON.stringify({
       ids: checkoutForm.cart_item_ids,
       delivery_id: checkoutForm.delivery_id,
+      payment_method: checkoutForm.payment_method,
       discount_code: checkoutForm.discount_code,
       shipping_address_id: checkoutForm.shipping_address_id,
       address: addressFields.map((field) => checkoutForm[field]),
@@ -572,7 +574,7 @@ export const useCartStore = defineStore("cart", () => {
         return null;
       }
       const data = response.data?.data;
-      if (!data || !Number.isFinite(Number(data.total_payment))) {
+      if (!data?.checkout_quote || !Number.isFinite(Number(data.total_payment))) {
         throw new Error("Dữ liệu tính tiền không hợp lệ. Vui lòng thử lại.");
       }
       if (applyingVoucher) {
@@ -601,7 +603,7 @@ export const useCartStore = defineStore("cart", () => {
   function buildCheckoutPayload(itemIds = null) {
     return {
       ...buildPreviewPayload(itemIds),
-      payment_method: checkoutForm.payment_method,
+      checkout_quote: checkoutPreview.value?.checkout_quote,
       note: String(checkoutForm.note || "").trim() || null,
     };
   }
@@ -615,8 +617,11 @@ export const useCartStore = defineStore("cart", () => {
       );
     }
     if (itemIds !== null) setCheckoutItemIds(itemIds);
-    if (!checkoutPreview.value || !canPreview.value) {
+    if (!checkoutPreview.value?.checkout_quote || !canPreview.value) {
       throw new Error("Vui lòng tính lại đơn hàng trước khi đặt.");
+    }
+    if (checkoutPreview.value.payment_error) {
+      throw new Error(checkoutPreview.value.payment_error);
     }
     const method = paymentMethods.value.find(
       (item) => item.value === checkoutForm.payment_method,

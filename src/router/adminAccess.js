@@ -40,7 +40,6 @@ export const adminSections = [
         "Bình luận bài viết",
         "solar:chat-round-dots-bold-duotone",
       ],
-      ["admin-gallery", "Trưng bày", "solar:gallery-bold-duotone"],
       ["admin-reviews", "Đánh giá", "solar:star-bold-duotone"],
       ["admin-contacts", "Liên hệ", "solar:chat-round-line-bold-duotone"],
     ],

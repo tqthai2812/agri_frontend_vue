@@ -1,6 +1,6 @@
 <script setup>
 import { Icon } from "@iconify/vue";
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { useOrderStore } from "@/stores/admin/orderStore";
 import { useAuthStore } from "@/stores/shared/authStore";
 import { money, dateTime, code, statusLabel, statusClass, paymentLabel, paymentStatus, fullAddress, paymentSummary as formatPaymentSummary } from "@/utils/orderPresentation";
@@ -14,6 +14,31 @@ const emit = defineEmits(["reload"]);
 const order = computed(() => store.selectedOrder);
 const canEdit = computed(() => authStore.hasPermission("order.update"));
 const actionOpen = computed(() => store.showStatusModal || store.showCodModal);
+const pendingReferences = computed(() => (order.value?.payments ?? [])
+    .filter((payment) => payment.payment_method === "VNPAY" && payment.status === "pending")
+    .map((payment) => payment.merchant_reference));
+const reconciliationNote = ref("");
+const verifiedUnpaid = ref(false);
+watch(
+    [
+        () => order.value?.id,
+        () => order.value?.can_resolve_vnpay_unpaid,
+        () => pendingReferences.value.join(","),
+    ],
+    () => {
+        reconciliationNote.value = "";
+        verifiedUnpaid.value = false;
+    },
+);
+const canResolveVnpay = computed(() =>
+    canEdit.value && order.value?.can_resolve_vnpay_unpaid === true &&
+    pendingReferences.value.length > 0 && pendingReferences.value.every(Boolean),
+);
+function resolveVnpayUnpaid() {
+    const note = reconciliationNote.value.trim();
+    if (!canResolveVnpay.value || store.busy || actionOpen.value || !verifiedUnpaid.value || !note) return;
+    return store.resolveVnpayUnpaid(pendingReferences.value, note);
+}
 const address = computed(() => order.value?.address || order.value?.receiver_address);
 const merchandiseTotal = computed(() =>
     (order.value?.items || []).reduce(
@@ -84,6 +109,32 @@ const paymentSummary = (value) => formatPaymentSummary(value, store);
                             </div>
                         </div>
                         <OrderPrintActions :order-id="Number(order.id)" :disabled="store.busy || actionOpen" />
+                        <form v-if="canResolveVnpay" class="detail-card space-y-3" @submit.prevent="resolveVnpayUnpaid">
+                            <h3>Đối soát đơn VNPAY quá hạn</h3>
+                            <p class="text-sm">
+                                Kiểm tra các mã tham chiếu dưới đây với VNPAY trước khi hủy đơn và nhả hàng.
+                            </p>
+                            <ul class="list-disc space-y-1 pl-5 text-sm">
+                                <li v-for="reference in pendingReferences" :key="reference">
+                                    <code class="break-all">{{ reference }}</code>
+                                </li>
+                            </ul>
+                            <label class="block">
+                                <span class="form-label">Kết quả đối soát</span>
+                                <textarea v-model="reconciliationNote" rows="2" maxlength="1000" required
+                                    placeholder="Ghi nguồn xác minh hoặc mã đối soát"
+                                    class="form-control w-full" :disabled="store.busy || actionOpen"></textarea>
+                            </label>
+                            <label class="flex items-start gap-2 text-sm">
+                                <input v-model="verifiedUnpaid" type="checkbox" required class="mt-1"
+                                    :disabled="store.busy || actionOpen" />
+                                <span>Tôi đã xác minh các giao dịch trên đã hết hiệu lực và VNPAY chưa thu tiền.</span>
+                            </label>
+                            <button type="submit" class="btn-outline-sm cursor-pointer disabled:cursor-not-allowed"
+                                :disabled="store.busy || actionOpen || !verifiedUnpaid || !reconciliationNote.trim()">
+                                {{ store.confirmingPayment ? "Đang xử lý..." : "Hủy sau đối soát" }}
+                            </button>
+                        </form>
                         <div class="grid gap-4 md:grid-cols-3">
                             <article class="detail-card">
                                 <h3>Khách hàng</h3>

@@ -9,7 +9,7 @@ import {
 import { useRouter } from "vue-router";
 import { Icon } from "@iconify/vue";
 
-import ConfirmModal from "@/components/common/ConfirmModal.vue";
+import WishlistRemoveModal from "@/components/client/wishlist/WishlistRemoveModal.vue";
 import WishlistProductCard from "@/components/client/wishlist/WishlistProductCard.vue";
 import WishlistToolbar from "@/components/client/wishlist/WishlistToolbar.vue";
 
@@ -33,6 +33,7 @@ const removing = ref(false);
 const actionLoading = ref(false);
 
 const error = ref("");
+const removeError = ref("");
 const toast = ref(null);
 
 let toastTimer = null;
@@ -232,6 +233,7 @@ function toggleAllVisible() {
 }
 
 function requestRemove(item) {
+    removeError.value = "";
     removeIds.value = [Number(item.id)];
     showRemoveModal.value = true;
 }
@@ -242,17 +244,19 @@ function requestRemoveSelected() {
         return;
     }
 
+    removeError.value = "";
     removeIds.value = [...selectedIds.value].map(Number);
     showRemoveModal.value = true;
 }
 
 async function confirmRemove() {
-    if (!removeIds.value.length) {
+    if (removing.value || !removeIds.value.length) {
         return;
     }
 
     removing.value = true;
     error.value = "";
+    removeError.value = "";
 
     try {
         if (removeIds.value.length === 1) {
@@ -283,7 +287,7 @@ async function confirmRemove() {
 
         removeIds.value = [];
     } catch (err) {
-        error.value =
+        removeError.value =
             err.response?.data?.message ||
             "Không xóa được sản phẩm yêu thích.";
     } finally {
@@ -397,7 +401,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <div class="min-h-[70vh] bg-[#f6f8f6] font-sans text-slate-800">
+    <div class="wishlist-page min-h-[70vh] bg-[#f6f8f6] font-sans text-slate-800">
         <div class="border-b border-slate-100 bg-white">
             <div class="mx-auto max-w-[1320px] px-4 py-4 sm:px-6 lg:px-8">
                 <nav class="flex items-center gap-2 text-xs text-slate-400" aria-label="Breadcrumb">
@@ -570,9 +574,22 @@ onBeforeUnmount(() => {
             </section>
         </main>
 
-        <ConfirmModal v-model="showRemoveModal" title="Xóa sản phẩm yêu thích" :message="removeMessage"
-            confirm-text="Xóa sản phẩm" cancel-text="Giữ lại" loading-text="Đang xóa..." type="danger"
-            icon="mdi:heart-remove-outline" :loading="removing" :close-on-overlay="false" @confirm="confirmRemove"
-            @cancel="removeIds = []" />
+        <WishlistRemoveModal v-model="showRemoveModal" :message="removeMessage" :error="removeError"
+            :loading="removing" @confirm="confirmRemove" @cancel="removeIds = []" />
     </div>
 </template>
+
+<style scoped>
+.wishlist-page :deep(button:enabled),
+.wishlist-page :deep(a[href]),
+.wishlist-page :deep(select:enabled),
+.wishlist-page :deep(input[type="checkbox"]:enabled) {
+    cursor: pointer;
+}
+
+.wishlist-page :deep(button:disabled),
+.wishlist-page :deep(input[type="checkbox"]:disabled),
+.wishlist-page :deep(label:has(input[type="checkbox"]:disabled)) {
+    cursor: not-allowed;
+}
+</style>

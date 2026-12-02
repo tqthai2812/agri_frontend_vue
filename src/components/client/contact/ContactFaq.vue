@@ -7,12 +7,12 @@ const questions = [
 ];
 </script>
 <template>
-    <section class="mx-auto max-w-4xl">
-        <h2 class="mb-6 text-center text-2xl font-bold text-[#123d27]">Câu hỏi thường gặp</h2>
+    <section class="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+        <h2 class="mb-5 text-base font-bold text-[#123d27] sm:text-lg">Câu hỏi thường gặp</h2>
         <details v-for="item in questions" :key="item.question"
-            class="mb-3 rounded-2xl border border-slate-200 bg-white p-5">
-            <summary class="cursor-pointer text-sm font-semibold text-slate-700">{{ item.question }}</summary>
-            <p class="mt-4 text-sm leading-7 text-slate-500">{{ item.answer }}</p>
+            class="group mb-3 rounded-2xl border border-slate-200 bg-[#fafcfb] p-4 transition last:mb-0 open:border-[#b4d0bd] open:bg-white hover:border-[#b4d0bd] sm:p-5">
+            <summary class="cursor-pointer text-xs font-semibold leading-6 text-[#123d27] transition hover:text-[#087239]">{{ item.question }}</summary>
+            <p class="mt-3 border-t border-slate-100 pt-3 text-xs leading-6 text-slate-500">{{ item.answer }}</p>
         </details>
     </section>
 </template>

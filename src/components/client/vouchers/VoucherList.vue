@@ -9,7 +9,7 @@ const props = defineProps({
   refreshKey: { type: Number, default: 0 },
 });
 const emit = defineEmits(["select", "loaded"]);
-const rows = ref([]), loading = ref(false), error = ref(""), notice = ref("");
+const rows = ref([]), loading = ref(true), error = ref(""), notice = ref("");
 const scope = ref(""), page = ref(1), lastPage = ref(1), total = ref(0);
 let version = 0, disposed = false;
 function money(value) { return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(Number(value || 0)); }
@@ -54,7 +54,14 @@ onBeforeUnmount(() => { disposed = true; version++; });
       <button type="button" :disabled="loading || disabled" class="text-xs font-semibold text-[#07532b] disabled:opacity-40" @click="load(page)">Tải lại</button>
     </div>
     <p v-if="notice" role="status" class="rounded-xl bg-[#edf5f0] p-3 text-sm text-[#07532b]">{{ notice }}</p>
-    <p v-if="loading" role="status" class="py-8 text-center text-sm text-slate-500">Đang tải voucher...</p>
+    <div v-if="loading" role="status" class="grid place-items-center"
+      :class="selectable ? 'min-h-32' : 'min-h-72'">
+      <div class="text-center">
+        <Icon icon="mdi:loading" aria-hidden="true"
+          class="mx-auto animate-spin text-5xl text-[#07532b] motion-reduce:animate-none" />
+        <p class="mt-3 text-xs font-semibold text-slate-400">Đang tải voucher...</p>
+      </div>
+    </div>
     <div v-else-if="error" role="alert" class="rounded-xl bg-red-50 p-4 text-sm text-red-600">
       {{ error }} <button type="button" class="ml-2 underline" @click="load(page)">Thử lại</button>
     </div>

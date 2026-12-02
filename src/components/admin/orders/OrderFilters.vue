@@ -45,6 +45,10 @@ const emit = defineEmits(["search", "change", "reset"]);
             <input v-model="store.filters.date_to" type="date" class="filter-select"
                 :min="store.filters.date_from || undefined" @change="emit('change')" />
         </label>
+        <label class="flex items-center gap-2 py-2 text-sm">
+            <input v-model="store.filters.needs_vnpay_reconciliation" type="checkbox" @change="emit('change')" />
+            VNPAY quá hạn chờ đối soát
+        </label>
         <button type="button" class="btn-outline-sm cursor-pointer disabled:cursor-not-allowed" @click="emit('reset')">
             <Icon icon="solar:restart-bold" />
             Xóa lọc

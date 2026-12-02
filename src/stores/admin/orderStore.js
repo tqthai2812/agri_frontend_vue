@@ -37,6 +37,7 @@ export const useOrderStore = defineStore("order", () => {
     search: "",
     order_status: "",
     payment_method: "",
+    needs_vnpay_reconciliation: false,
     date_from: "",
     date_to: "",
     page: 1,
@@ -97,6 +98,7 @@ export const useOrderStore = defineStore("order", () => {
       search: "",
       order_status: "",
       payment_method: "",
+      needs_vnpay_reconciliation: false,
       date_from: "",
       date_to: "",
       page: 1,
@@ -160,6 +162,7 @@ export const useOrderStore = defineStore("order", () => {
         search: filters.search || undefined,
         order_status: filters.order_status || undefined,
         payment_method: filters.payment_method || undefined,
+        needs_vnpay_reconciliation: filters.needs_vnpay_reconciliation ? 1 : undefined,
         date_from: filters.date_from || undefined,
         date_to: filters.date_to || undefined,
         page: filters.page,
@@ -302,12 +305,11 @@ export const useOrderStore = defineStore("order", () => {
     showCodModal.value = false;
     codForm.received_payment = false;
   }
-  async function mutateOrder(kind, payload) {
+  async function mutateOrder(request, flag, successMessage) {
     if (busy.value || !detailReady.value || !selectedOrder.value) {
       return null;
     }
     const id = selectedOrder.value.id;
-    const flag = kind === "status" ? savingStatus : confirmingPayment;
     flag.value = true;
     clearMessages();
     // Bỏ qua các lượt đọc bắt đầu trước thao tác ghi này.
@@ -319,10 +321,7 @@ export const useOrderStore = defineStore("order", () => {
     try {
       let response;
       try {
-        response =
-          kind === "status"
-            ? await OrderService.updateStatus(id, payload)
-            : await OrderService.confirmCodPayment(id, payload);
+        response = await request(id);
       } catch (error) {
         setErrors(error);
         const status = error.response?.status;
@@ -353,11 +352,7 @@ export const useOrderStore = defineStore("order", () => {
       showCodModal.value = false;
       resetStatusForm();
       codForm.received_payment = false;
-      message.value =
-        response.data?.message ||
-        (kind === "status"
-          ? "Cập nhật trạng thái thành công."
-          : "Đã xác nhận thu tiền COD.");
+      message.value = response.data?.message || successMessage;
       const results = await Promise.allSettled([
         fetchOrders({ silent: true }),
         fetchStatusCounts({ silent: true }),
@@ -381,10 +376,14 @@ export const useOrderStore = defineStore("order", () => {
     ) {
       return null;
     }
-    return mutateOrder("status", {
-      order_status: statusForm.order_status,
-      note: statusForm.note.trim() || null,
-    });
+    return mutateOrder(
+      (id) => OrderService.updateStatus(id, {
+        order_status: statusForm.order_status,
+        note: statusForm.note.trim() || null,
+      }),
+      savingStatus,
+      "Cập nhật trạng thái thành công.",
+    );
   }
   function confirmCodPayment() {
     if (
@@ -394,9 +393,29 @@ export const useOrderStore = defineStore("order", () => {
     ) {
       return null;
     }
-    return mutateOrder("cod", {
-      received_payment: true,
-    });
+    return mutateOrder(
+      (id) => OrderService.confirmCodPayment(id, { received_payment: true }),
+      confirmingPayment,
+      "Đã xác nhận thu tiền COD.",
+    );
+  }
+  function resolveVnpayUnpaid(checkedReferences, note) {
+    if (
+      showStatusModal.value ||
+      showCodModal.value ||
+      selectedOrder.value?.can_resolve_vnpay_unpaid !== true
+    ) {
+      return null;
+    }
+    return mutateOrder(
+      (id) => OrderService.resolveVnpayUnpaid(id, {
+        verified_unpaid: true,
+        checked_references: checkedReferences,
+        note,
+      }),
+      confirmingPayment,
+      "Đã hủy đơn VNPAY sau đối soát.",
+    );
   }
   function setPage(page) {
     if (busy.value || page < 1 || page > meta.last_page) {
@@ -453,6 +472,7 @@ export const useOrderStore = defineStore("order", () => {
     closeCodModal,
     updateOrderStatus,
     confirmCodPayment,
+    resolveVnpayUnpaid,
     setPage,
   };
 });

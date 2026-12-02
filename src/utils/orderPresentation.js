@@ -69,6 +69,7 @@ export function paymentStatus(value) {
 }
 export function paymentSummary(value, store) {
   if (value?.payment_review) return "Cần đối chiếu thanh toán";
+  if (value?.needs_vnpay_reconciliation) return "Quá hạn · Chờ đối soát";
   if (!store.paymentKnown(value)) {
     return "Chưa xác định thanh toán";
   }
